@@ -1,0 +1,274 @@
+
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#172554">
+  <title>GESTIONE ORE – CARROZZERIA GABRIELE</title>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px;
+      font-family: Arial, sans-serif;
+      background: #eef2f7; color: #172033;
+    }
+    main {
+      max-width: 460px; margin: 35px auto;
+      background: white; padding: 25px;
+      border-radius: 16px;
+      box-shadow: 0 5px 25px #00000012;
+    }
+    h1 { font-size: 23px; text-align: center; color: #172554; }
+    h2 { font-size: 19px; margin-top: 25px; }
+    p { line-height: 1.5; }
+    input, button {
+      width: 100%; padding: 13px; margin: 7px 0;
+      border-radius: 8px; font-size: 16px;
+    }
+    input { border: 1px solid #cbd5e1; }
+    button {
+      border: 0; background: #1d4ed8;
+      color: white; font-weight: bold; cursor: pointer;
+    }
+    button.secondary { background: #475569; }
+    button:disabled { opacity: .5; }
+    .hidden { display: none; }
+    #message {
+      margin-top: 15px; padding: 12px;
+      border-radius: 8px; background: #f1f5f9;
+      white-space: pre-wrap;
+    }
+    .small { font-size: 13px; color: #64748b; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>GESTIONE ORE</h1>
+  <p style="text-align:center">CARROZZERIA GABRIELE</p>
+
+  <section id="access">
+    <h2>Accedi</h2>
+    <input id="email" type="email" placeholder="La tua email">
+    <input id="password" type="password" placeholder="La tua password">
+    <button id="login">Accedi</button>
+
+    <h2>Nuovo dipendente?</h2>
+    <p class="small">Crea il tuo account con la tua email personale. Dopo aver confermato l'email, potrai inserire il codice ricevuto dall'amministratore.</p>
+    <button class="secondary" id="signup">Crea account</button>
+  </section>
+
+  <section id="activation" class="hidden">
+    <h2>Attiva il tuo profilo</h2>
+    <p>Inserisci il codice personale ricevuto dall'amministratore.</p>
+    <input id="inviteCode" placeholder="Codice personale">
+    <button id="activate">Attiva profilo</button>
+  </section>
+
+  <section id="admin" class="hidden">
+    <h2>Area amministratore</h2>
+    <p>Crea un invito per un nuovo dipendente.</p>
+    <input id="employeeName" placeholder="Nome e cognome del dipendente">
+    <button id="createInvite">Crea codice personale</button>
+    <div id="newCode" class="hidden"></div>
+  </section>
+
+  <section id="employee" class="hidden">
+    <h2>Area dipendente</h2>
+    <p>Usa i pulsanti per registrare le timbrature dalla sede aziendale.</p>
+    <button data-action="arrive">Registra arrivo</button>
+    <button data-action="break_start" class="secondary">Inizio pausa</button>
+    <button data-action="break_end" class="secondary">Fine pausa</button>
+    <button data-action="finish">Fine giornata</button>
+  </section>
+
+  <button id="logout" class="secondary hidden">Esci</button>
+  <div id="message" role="status">Connessione in preparazione.</div>
+</main>
+
+<script>
+const SUPABASE_URL = "https://fkqhhoggmilkdfupffjl.supabase.co";
+const SUPABASE_KEY = "sb_publishable_svXlohdZP2Bh3-jMM1zeRA_SFAmMSza";
+
+const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+
+function message(text) {
+  $("message").textContent = text;
+}
+
+function show(section) {
+  ["access", "activation", "admin", "employee"].forEach(id =>
+    $(id).classList.add("hidden")
+  );
+  $(section).classList.remove("hidden");
+}
+
+async function refresh() {
+  const { data: { session } } = await sb.auth.getSession();
+
+  $("logout").classList.toggle("hidden", !session);
+
+  if (!session) {
+    show("access");
+    return;
+  }
+
+  const { data: profile, error } = await sb
+    .from("profiles")
+    .select("full_name, role")
+    .eq("id", session.user.id)
+    .maybeSingle();
+
+  if (error) {
+    message("Errore nel controllo del profilo: " + error.message);
+    return;
+  }
+
+  if (!profile) {
+    show("activation");
+    message("Ciao! Inserisci il codice personale per attivare il tuo profilo.");
+  } else if (profile.role === "admin") {
+    show("admin");
+    message("Benvenuto " + profile.full_name);
+  } else if (profile.role === "employee") {
+    show("employee");
+    message("Benvenuto " + profile.full_name);
+  } else {
+    message("Ruolo non riconosciuto. Contatta l'amministratore.");
+  }
+}
+
+$("login").onclick = async () => {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+
+  const { error } = await sb.auth.signInWithPassword({ email, password });
+
+  if (error) {
+    message("Accesso non riuscito: " + error.message);
+    return;
+  }
+
+  message("Accesso effettuato.");
+  await refresh();
+};
+
+$("signup").onclick = async () => {
+  const email = $("email").value.trim();
+  const password = $("password").value;
+
+  if (!email || password.length < 8) {
+    message("Inserisci un'email valida e una password di almeno 8 caratteri.");
+    return;
+  }
+
+  const { data, error } = await sb.auth.signUp({ email, password });
+
+  if (error) {
+    message("Registrazione non riuscita: " + error.message);
+    return;
+  }
+
+  if (!data.session) {
+    message("Account creato. Controlla la tua email e conferma la registrazione. Poi torna qui ed effettua l'accesso.");
+  } else {
+    message("Account creato. Ora inserisci il tuo codice personale.");
+    await refresh();
+  }
+};
+
+$("activate").onclick = async () => {
+  const code = $("inviteCode").value.trim();
+
+  if (!code) {
+    message("Inserisci il codice personale.");
+    return;
+  }
+
+  const { error } = await sb.rpc("complete_employee_registration", {
+    p_code: code
+  });
+
+  if (error) {
+    message("Attivazione non riuscita: " + error.message);
+    return;
+  }
+
+  $("inviteCode").value = "";
+  message("Profilo attivato correttamente!");
+  await refresh();
+};
+
+$("createInvite").onclick = async () => {
+  const fullName = $("employeeName").value.trim();
+
+  if (!fullName) {
+    message("Inserisci il nome del dipendente.");
+    return;
+  }
+
+  const { data, error } = await sb.rpc("create_employee_invite", {
+    p_full_name: fullName
+  });
+
+  if (error) {
+    message("Creazione invito non riuscita: " + error.message);
+    return;
+  }
+
+  $("newCode").classList.remove("hidden");
+  $("newCode").textContent = "Codice personale: " + data;
+  $("employeeName").value = "";
+  message("Invito creato. Comunica il codice al dipendente in modo riservato.");
+};
+
+async function punch(action) {
+  if (!navigator.geolocation) {
+    message("La geolocalizzazione non è disponibile.");
+    return;
+  }
+
+  message("Rilevamento della posizione in corso...");
+
+  navigator.geolocation.getCurrentPosition(async position => {
+    const { latitude, longitude } = position.coords;
+
+    const { error } = await sb.rpc("register_punch", {
+      p_action: action,
+      p_lat: latitude,
+      p_lng: longitude
+    });
+
+    if (error) {
+      message("Timbratura non riuscita: " + error.message);
+    } else {
+      message("Timbratura registrata correttamente.");
+    }
+  }, error => {
+    message("Non riesco a rilevare la posizione. Controlla i permessi GPS del telefono.");
+  }, {
+    enableHighAccuracy: true,
+    timeout: 15000
+  });
+}
+
+document.querySelectorAll("[data-action]").forEach(button => {
+  button.onclick = () => punch(button.dataset.action);
+});
+
+$("logout").onclick = async () => {
+  await sb.auth.signOut();
+  message("Hai effettuato la disconnessione.");
+  await refresh();
+};
+
+sb.auth.onAuthStateChange(() => {
+  setTimeout(refresh, 0);
+});
+
+refresh();
+</script>
+</body>
+</html>
