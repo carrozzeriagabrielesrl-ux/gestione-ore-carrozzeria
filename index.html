@@ -233,7 +233,77 @@ $("createInvite").onclick = async () => {
   message("Invito creato. Comunica il codice al dipendente in modo riservato.");
 };
 
-async function punch(action) {
+$("loadReport").onclick = async () => {
+  const date = $("reportDate").value;
+
+  if (!date) {
+    message("Seleziona una data.");
+    return;
+  }
+
+  message("Caricamento presenze...");
+
+  const { data: days, error } = await sb
+    .from("workdays")
+    .select("*")
+    .eq("work_date", date)
+    .order("arrived_at", { ascending: true });
+
+  if (error) {
+    message("Errore nel caricamento: " + error.message);
+    return;
+  }
+
+  const report = $("attendanceReport");
+  report.textContent = "";
+
+  if (!days || days.length === 0) {
+    report.textContent = "Nessuna presenza per questa data.";
+    message("Registro caricato.");
+    return;
+  }
+
+  const ids = [...new Set(days.map(day => day.user_id))];
+
+  const { data: people, error: peopleError } = await sb
+    .from("profiles")
+    .select("id, full_name")
+    .in("id", ids);
+
+  if (peopleError) {
+    message("Errore nel caricamento dei dipendenti: " + peopleError.message);
+    return;
+  }
+
+  const names = Object.fromEntries(
+    people.map(person => [person.id, person.full_name])
+  );
+
+  days.forEach(day => {
+    const item = document.createElement("div");
+    item.style.padding = "12px";
+    item.style.borderBottom = "1px solid #ddd";
+
+    const time = value => value
+      ? new Date(value).toLocaleTimeString("it-IT", {
+          hour: "2-digit",
+          minute: "2-digit"
+        })
+      : "-";
+
+    item.textContent =
+      (names[day.user_id] || "Dipendente") +
+      " | Entrata: " + time(day.arrived_at) +
+      " | Inizio pausa: " + time(day.break_started_at) +
+      " | Fine pausa: " + time(day.break_ended_at) +
+      " | Uscita: " + time(day.finished_at);
+
+    report.appendChild(item);
+  });
+
+  message("Registro caricato: " + days.length + " presenze.");
+};
+  async function punch(action) {
   if (!navigator.geolocation) {
     message("La geolocalizzazione non è disponibile.");
     return;
